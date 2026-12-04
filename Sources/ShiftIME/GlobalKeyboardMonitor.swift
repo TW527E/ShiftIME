@@ -3,27 +3,25 @@ import ApplicationServices
 import Carbon
 import ShiftIMECore
 
+@MainActor
 final class GlobalKeyboardMonitor {
-    var onShiftTap: (() -> Void)?
-    var shouldHandleShiftTap: (() -> Bool)?
-    var shouldHandleWidthToggle: (() -> Bool)?
+    var onStartSwitch: ((UInt64, pid_t?) -> Void)?
+    var onCancelSwitch: ((UInt64) -> Void)?
+    var isShiftToggleEnabled: (() -> Bool)?
+    var isShiftBypassed: (() -> Bool)?
+    var isWidthToggleEligible: (() -> Bool)?
+    var shiftTriggerSide: (() -> ShiftTriggerSide)?
+    var maxShiftTapDurationNanoseconds: (() -> UInt64?)?
     var onTapDisabled: (() -> Void)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var state = ShiftGestureStateMachine()
-    /// Keystrokes held while a source switch is confirmed; nil when idle.
-    private var deferredEvents: [CGEvent]?
-    private var deferredKeyCodes: Set<UInt16> = []
-    /// The app that was frontmost when the keystrokes were held: they were
-    /// typed for it, so they go back to it even if another app is in front
-    /// by the time the switch finishes.
-    private var deferredTargetPID: pid_t?
-    private var deferralGeneration = 0
+    private var router = KeyboardEventRouter<CGEvent>()
 
     private static let leftShiftKeyCode: UInt16 = 56
     private static let rightShiftKeyCode: UInt16 = 60
-    private static let syntheticMarker: Int64 = 0x5348494654494D45 // "SHIFTIME"
+    static let syntheticMarker: Int64 = 0x5348494654494D45 // "SHIFTIME"
+    private static let watchdogDelaySeconds: TimeInterval = 0.9
 
     var isRunning: Bool {
         eventTap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
@@ -37,10 +35,16 @@ final class GlobalKeyboardMonitor {
 
         let types: [CGEventType] = [.flagsChanged, .keyDown, .keyUp]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
-        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+        let callback: CGEventTapCallBack = { proxy, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
-            let monitor = Unmanaged<GlobalKeyboardMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-            return monitor.handle(type: type, event: event)
+            // The tap is attached to CFRunLoopGetMain(), so callbacks execute on the main thread.
+            let proxyBox = UncheckedSendableBox(proxy)
+            let eventBox = UncheckedSendableBox(event)
+            let resultBox = MainActor.assumeIsolated {
+                let monitor = Unmanaged<GlobalKeyboardMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+                return UncheckedSendableBox(monitor.handle(proxy: proxyBox.value, type: type, event: eventBox.value))
+            }
+            return resultBox.value
         }
 
         guard let tap = CGEvent.tapCreate(
@@ -70,85 +74,154 @@ final class GlobalKeyboardMonitor {
         }
         runLoopSource = nil
         eventTap = nil
-        state.reset()
-        finishDeferringInput()
+        let termination = router.reset(
+            frontmostPID: Self.frontmostPID(),
+            isProcessAlive: Self.isProcessAlive
+        )
+        if let cancelled = termination.cancelledToken {
+            onCancelSwitch?(cancelled)
+        }
+        replay(termination.batch)
     }
 
     /// Releases keystrokes held while an input-source switch was confirmed,
     /// in their original order, so they reach the destination input method.
-    func finishDeferringInput() {
-        let events = deferredEvents ?? []
-        let target = deferredTargetPID
-        deferredEvents = nil
-        deferredTargetPID = nil
-        deferredKeyCodes.removeAll(keepingCapacity: true)
-        guard !events.isEmpty else { return }
-        let focusMoved = target != nil && target != Self.frontmostPID()
-        if focusMoved, let target, NSRunningApplication(processIdentifier: target) == nil {
-            return // the app they were typed for is gone; never type them into another one
-        }
-        for event in events {
-            event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
-            if focusMoved, let target {
-                event.postToPid(target)
-            } else {
-                event.post(tap: .cgSessionEventTap)
-            }
-        }
+    func finishSwitch(token: UInt64) {
+        let batch = router.finishSwitch(
+            token: token,
+            frontmostPID: Self.frontmostPID(),
+            isProcessAlive: Self.isProcessAlive
+        )
+        replay(batch)
     }
 
     /// Another app came to the front: keystrokes typed from now on are for
     /// it, so the held ones are released at once to the app they came from.
-    /// ShiftIME briefly activates itself and then the original app to make
-    /// the new source take effect; that hand-off is not a user's app change.
     func frontmostApplicationDidChange(to pid: pid_t?) {
-        guard deferredEvents != nil,
-              pid != NSRunningApplication.current.processIdentifier,
-              pid != deferredTargetPID else { return }
-        deferralGeneration += 1
-        finishDeferringInput()
+        guard let termination = router.handleFrontmostApplicationChange(
+            to: pid,
+            ownPID: NSRunningApplication.current.processIdentifier,
+            frontmostPID: Self.frontmostPID(),
+            isProcessAlive: Self.isProcessAlive
+        ) else { return }
+        if let cancelled = termination.cancelledToken {
+            onCancelSwitch?(cancelled)
+        }
+        replay(termination.batch)
+    }
+
+    static func postSyntheticHotkey(
+        keyCode: UInt16,
+        flags: CGEventFlags,
+        tap: CGEventTapLocation = .cgSessionEventTap,
+        includeModifierEvents: Bool = false
+    ) -> Bool {
+        guard CGPreflightPostEventAccess() else { return false }
+        let activeModifiers = CGEventSource.flagsState(.combinedSessionState)
+            .intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        guard !includeModifierEvents || activeModifiers.isEmpty else { return false }
+
+        let source = CGEventSource(stateID: .combinedSessionState)
+            ?? CGEventSource(stateID: .hidSystemState)
+        guard let source else { return false }
+
+        let modifierSpecs: [(flag: CGEventFlags, keyCode: UInt16)] = [
+            (.maskControl, 59),
+            (.maskAlternate, 58),
+            (.maskShift, 56),
+            (.maskCommand, 55)
+        ].filter { flags.contains($0.flag) }
+
+        var events: [CGEvent] = []
+        if includeModifierEvents {
+            var cumulativeFlags = CGEventFlags()
+            for spec in modifierSpecs {
+                cumulativeFlags.insert(spec.flag)
+                guard let modDown = CGEvent(keyboardEventSource: source, virtualKey: spec.keyCode, keyDown: true) else {
+                    return false
+                }
+                modDown.type = .flagsChanged
+                modDown.flags = cumulativeFlags
+                events.append(modDown)
+            }
+        }
+
+        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
+            return false
+        }
+        keyDown.flags = flags
+        keyUp.flags = flags
+        events.append(keyDown)
+        events.append(keyUp)
+
+        if includeModifierEvents {
+            var remainingFlags = flags.intersection([.maskControl, .maskAlternate, .maskShift, .maskCommand])
+            for spec in modifierSpecs.reversed() {
+                remainingFlags.remove(spec.flag)
+                guard let modUp = CGEvent(keyboardEventSource: source, virtualKey: spec.keyCode, keyDown: false) else {
+                    return false
+                }
+                modUp.type = .flagsChanged
+                modUp.flags = remainingFlags
+                events.append(modUp)
+            }
+        }
+
+        for event in events {
+            event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
+            event.post(tap: tap)
+        }
+        return true
     }
 
     private static func frontmostPID() -> pid_t? {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
     }
 
-    private func beginDeferringInput() {
-        guard deferredEvents == nil else { return }
-        deferredEvents = []
-        deferredTargetPID = Self.frontmostPID()
-        deferralGeneration += 1
-        let generation = deferralGeneration
+    private static func isProcessAlive(_ pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid) != nil
+    }
+
+    private func scheduleWatchdog(for token: UInt64) {
         // Input must never stay held if a switch fails to report completion.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            guard let self, self.deferralGeneration == generation else { return }
-            self.finishDeferringInput()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.watchdogDelaySeconds) { [weak self] in
+            guard let self, self.router.activeSwitchToken == token else { return }
+            self.onCancelSwitch?(token)
+            self.finishSwitch(token: token)
         }
     }
 
-    /// Holds plain text keys and Shift. A shortcut passes at once while
-    /// nothing is held, so it is never delayed; once text is held, the
-    /// shortcut is held behind it, otherwise Cmd+A or Cmd+Return would act
-    /// before the text typed just ahead of it arrives. Shift is held with its
-    /// letter because a Shift that arrives alone looks like a bare tap, which
-    /// Pinyin uses for its own Chinese/English toggle.
-    private func deferIfSwitching(event: CGEvent, keyCode: UInt16, isRelease: Bool) -> Bool {
-        guard deferredEvents != nil else { return false }
-        if isRelease {
-            guard deferredKeyCodes.contains(keyCode) else { return false }
-        } else if !event.flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty,
-                  deferredEvents?.isEmpty ?? true {
-            return false
+    private func replay(_ batch: DeferredInputBuffer<CGEvent>.ReleaseBatch?) {
+        guard let batch else { return }
+        for event in batch.events {
+            postSyntheticEvent(event, destination: batch.destination)
         }
-        guard let copy = event.copy() else { return false }
-        deferredEvents?.append(copy)
-        deferredKeyCodes.insert(keyCode)
-        return true
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func postSyntheticEvent(
+        _ event: CGEvent,
+        destination: DeferredInputBuffer<CGEvent>.ReleaseBatch.Destination
+    ) {
+        event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
+        switch destination {
+        case .specificApp(let pid):
+            event.postToPid(pid)
+        case .currentApp:
+            event.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    private func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            state.reset()
+            let termination = router.handleTapDisabled(
+                frontmostPID: Self.frontmostPID(),
+                isProcessAlive: Self.isProcessAlive
+            )
+            if let cancelled = termination.cancelledToken {
+                onCancelSwitch?(cancelled)
+            }
+            replay(termination.batch)
             if type == .tapDisabledByTimeout, let eventTap {
                 CGEvent.tapEnable(tap: eventTap, enable: true)
             } else {
@@ -162,12 +235,14 @@ final class GlobalKeyboardMonitor {
         }
 
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let hasShortcutModifiers = !event.flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty
+
+        let directive: KeyboardEventRouter<CGEvent>.EventDirective
         switch type {
         case .flagsChanged where keyCode != Self.leftShiftKeyCode && keyCode != Self.rightShiftKeyCode:
-            state.otherModifierChanged()
+            directive = router.handleOtherModifierChanged()
 
         case .flagsChanged:
-            let otherFlags = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate])
             // Device-dependent flag bits tell which Shift key is down; events
             // from tools that omit them fall back to the combined Shift flag.
             let deviceShiftBits = event.flags.rawValue & 0x6
@@ -175,48 +250,67 @@ final class GlobalKeyboardMonitor {
             let isShiftDown = deviceShiftBits == 0
                 ? event.flags.contains(.maskShift)
                 : deviceShiftBits & shiftBit != 0
-            let action = state.shiftFlagsChanged(
+            let copyForBuffer = event.copy() ?? event
+            directive = router.handleShiftFlagsChanged(
+                event: copyForBuffer,
                 keyCode: keyCode,
                 isDown: isShiftDown,
-                hasOtherModifiers: !otherFlags.isEmpty,
-                pointerEventCount: Self.pointerEventCount
+                hasOtherModifiers: hasShortcutModifiers,
+                pointerEventCount: Self.pointerEventCount,
+                timestampNanoseconds: event.timestamp,
+                triggerSide: shiftTriggerSide?() ?? .either,
+                maxTapDurationNanoseconds: maxShiftTapDurationNanoseconds?(),
+                isSecureInput: IsSecureEventInputEnabled(),
+                isShiftToggleEnabled: isShiftToggleEnabled?() ?? true,
+                isShiftBypassed: isShiftBypassed?() ?? false,
+                targetPID: Self.frontmostPID()
             )
-            // Secure input (password fields) hides letter keys from event
-            // taps, so a capital letter would be indistinguishable from a tap.
-            if action == .toggleInputSource, !IsSecureEventInputEnabled(), shouldHandleShiftTap?() ?? true {
-                beginDeferringInput()
-                DispatchQueue.main.async { [weak self] in self?.onShiftTap?() }
-            }
-            if deferIfSwitching(event: event, keyCode: keyCode, isRelease: !isShiftDown) {
-                return nil
-            }
 
         case .keyDown:
             let relevantFlags = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
             let plainShiftSpace = keyCode == 49 && relevantFlags == [.maskShift]
-            let action = state.keyDown(keyCode: keyCode, isPlainShiftSpace: plainShiftSpace)
-            if action == .requestWidthToggle, shouldHandleWidthToggle?() == true {
-                state.widthToggleWasHandled()
-                DispatchQueue.main.async { Self.postNativeChineseWidthShortcut() }
-                return nil
-            }
-            if deferIfSwitching(event: event, keyCode: keyCode, isRelease: false) {
-                return nil
-            }
+            let copyForBuffer = event.copy() ?? event
+            let widthEligible = !IsSecureEventInputEnabled() && (isWidthToggleEligible?() ?? false)
+            directive = router.handleKeyDown(
+                event: copyForBuffer,
+                keyCode: keyCode,
+                isPlainShiftSpace: plainShiftSpace,
+                hasShortcutModifiers: hasShortcutModifiers,
+                isWidthToggleEligible: widthEligible
+            )
 
         case .keyUp:
-            if state.keyUp(keyCode: keyCode) == .consume {
-                return nil
-            }
-            if deferIfSwitching(event: event, keyCode: keyCode, isRelease: true) {
-                return nil
-            }
+            let copyForBuffer = event.copy() ?? event
+            directive = router.handleKeyUp(
+                event: copyForBuffer,
+                keyCode: keyCode,
+                hasShortcutModifiers: hasShortcutModifiers
+            )
 
         default:
-            break
+            directive = .pass
         }
 
-        return Unmanaged.passUnretained(event)
+        switch directive {
+        case .pass:
+            return Unmanaged.passUnretained(event)
+        case .consume:
+            return nil
+        case .startSwitch(let token):
+            let targetPID = Self.frontmostPID()
+            scheduleWatchdog(for: token)
+            onStartSwitch?(token, targetPID)
+            return Unmanaged.passUnretained(event)
+        case .triggerWidthToggle:
+            _ = Self.postSyntheticHotkey(keyCode: 4, flags: [.maskAlternate, .maskShift])
+            return nil
+        case .flushPendingShiftsAndPass(let heldShiftEvents):
+            for heldEvent in heldShiftEvents {
+                heldEvent.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
+                heldEvent.tapPostEvent(proxy)
+            }
+            return Unmanaged.passUnretained(event)
+        }
     }
 
     /// Clicks and scrolls in this login session, including ones posted by
@@ -227,15 +321,12 @@ final class GlobalKeyboardMonitor {
             $0 &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: $1)
         }
     }
+}
 
-    /// Option-Shift-H is Apple Pinyin's own full/half-width punctuation toggle.
-    private static func postNativeChineseWidthShortcut() {
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
-        for isDown in [true, false] {
-            guard let event = CGEvent(keyboardEventSource: source, virtualKey: 4, keyDown: isDown) else { continue }
-            event.flags = [.maskAlternate, .maskShift]
-            event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
-            event.post(tap: .cgSessionEventTap)
-        }
+private struct UncheckedSendableBox<Value>: @unchecked Sendable {
+    let value: Value
+
+    init(_ value: Value) {
+        self.value = value
     }
 }

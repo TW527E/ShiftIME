@@ -14,10 +14,10 @@ ShiftIME is a lightweight, event-driven, native macOS enhancement for switching 
 
 ### Shift input-source toggle
 
-- Tap `Shift` by itself to switch from the current input source to the most recently used English input source.
+- Tap `Shift` by itself to switch from the current input source to the most recently used English input source (with Windows-style hold-duration threshold defaulting to 350 ms and configurable Left / Right / Either Shift side).
 - When English is active, tap `Shift` again to restore the previously used input source.
-- When returning to Apple Pinyin, ShiftIME waits for the input source to become selected and retries if macOS has not finished switching. Plain text keystrokes during that bounded wait are deferred so the Pinyin indicator cannot be paired with lost or Latin-only first input.
-- After switching, macOS shows its native input-source indicator next to the caret; ShiftIME only hands focus around when a focused text input has not adopted the new source, since that dismisses the indicator.
+- Supports multi-source zero-focus-steal switching via macOS's native system hotkey (`observedPreviousID` MRU tracking + `.cghidEventTap`), enabling reliable Pinyin composition in Muse, WebKit, and Catalyst apps while protecting Finder inline rename, Popovers, and Spotlight.
+- Legacy focus-handoff compatibility mode is off by default and can be enabled in Settings if needed.
 - Typing uppercase letters, modifier shortcuts, Shift-clicking, and Shift-scrolling do not trigger a switch.
 
 ### Shift + Space Pinyin width toggle
@@ -36,12 +36,12 @@ The two shortcuts can be enabled or disabled independently in Settings.
 - Add other apps to the Settings list and control the `Shift` and `Shift + Space` bypasses independently.
 - Newly added apps bypass both shortcuts by default; the menu-bar menu can also add the current app quickly.
 
-## Other settings
+## Other settings & UI
 
-- Show the menu bar icon; enabled by default.
-- Show the Dock icon; disabled by default.
-- Show the center-screen HUD when macOS does not show its caret indicator; disabled by default.
-- If both icons are hidden, open ShiftIME again from Finder to return to Settings.
+- Redesigned Menu Bar SwiftUI popover (quick pause, live active input source, one-click current-app bypass) and 3-tab native SwiftUI Preferences (`一般` / `應用程式` / `權限與測試`).
+- Supports Launch at Login (`SMAppService.mainApp`), a live test sandbox, and switch latency telemetry.
+- Floating Permission Guide with macOS 27.3+ vs legacy permission model detection, `SecCode` CDHash stale-after-update detection, drag-to-`NSOpenPanel` card, Finder reveal, and one-click path copy.
+- Show the menu bar icon (enabled by default) and Dock icon (disabled by default); if both are hidden, open ShiftIME again from Finder to return to Settings.
 
 ## Requirements and permissions
 
@@ -71,20 +71,20 @@ make test
 # Create dist/ShiftIME.app
 make app
 
-# Create dist/ShiftIME-1.1.0.dmg
+# Create dist/ShiftIME-2.0.0.dmg
 make dmg
 ```
 
 Build a Universal Binary for both Apple Silicon and Intel:
 
 ```bash
-BUILD_ARCHS="arm64 x86_64" VERSION=1.1.0 make dmg
+BUILD_ARCHS="arm64 x86_64" VERSION=2.0.0 make dmg
 ```
 
 Other supported build parameters:
 
 ```bash
-VERSION=1.1.0 BUILD_NUMBER=2 CONFIGURATION=release make app
+VERSION=2.0.0 BUILD_NUMBER=2 CONFIGURATION=release make app
 ```
 
 Run all local verification:
@@ -116,7 +116,7 @@ To publish a new version, change the semantic version in the root `VERSION` file
 
 ## Technical design
 
-- Swift, AppKit, Core Graphics, and Text Input Source Services.
+- Swift 6 (strict concurrency), SwiftUI (preferences window), AppKit (status bar and HUD), Core Graphics, and Text Input Source Services.
 - `CGEventTap` intercepts keyboard events only; Shift-click and Shift-scroll are detected from the window server's event counters, so no mouse or scroll event passes through ShiftIME.
 - System input-source notifications replace continuous polling.
 - Each input-source notification uses one system snapshot to update persistence, Pinyin capability, and UI consistently.
@@ -131,14 +131,14 @@ To publish a new version, change the semantic version in the root `VERSION` file
 ```text
 .github/workflows/build-dmg.yml  GitHub Actions DMG build
 VERSION                          Application and Release version
-Sources/ShiftIMECore/          Testable pure-Swift logic
-Sources/ShiftIME/              AppKit application and system integration
+Sources/ShiftIMECore/          Testable pure-Swift domain logic and coordinator
+Sources/ShiftIME/              AppKit / SwiftUI application and system integration
+Tests/ShiftIMECoreTests/       Swift Testing unit test suite
 Resources/AppIcon.png            1024px application icon master
 Scripts/build-app.sh             .app build script
 Scripts/generate-app-icon.sh     ICNS iconset generation script
 Scripts/create-dmg.sh            DMG packaging script
 Scripts/smoke-test-app.sh        App lifecycle and menu-bar check
-Scripts/StateMachineChecks.swift State-machine and Pinyin classification checks
 Makefile
 Package.swift
 ```

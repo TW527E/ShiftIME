@@ -14,10 +14,10 @@ ShiftIME 是一个原生、轻量且事件驱动的 macOS 输入法切换增强�
 
 ### Shift 输入法切换
 
-- 单独点按 `Shift`，从当前输入法切换到最近使用的英文输入法。
+- 单独点按 `Shift`，从当前输入法切换到最近使用的英文输入法（支持 Windows 风格按住时长阈值，默认 350 ms，并可指定左 / 右 / 任一 Shift）。
 - 已在英文输入法时，再次点按 `Shift` 会返回上次使用的输入法。
-- 返回 Apple 拼音时会等待并确认输入来源已完成选择；如果 macOS 尚未完成切换，会自动重试，并暂存切换期间的第一个字符，避免显示为拼音却只能输入英文。
-- 切换后由 macOS 在文字光标旁显示原生输入法提示；仅在输入框中 App 未应用新输入法时才短暂转移焦点，避免提示被关闭。
+- 支持多输入法原生系统热键切换（`observedPreviousID` MRU 追踪 + `.cghidEventTap`），无需抢占或切换窗口焦点即可在 Muse / WebKit / Catalyst 等应用中正常触发拼音组字，并自动保护 Finder 重命名、Popover 与 Spotlight 焦点。
+- 切换后由 macOS 在文字光标旁显示原生输入法提示；传统焦点刷新兼容模式默认关闭，可在设置中按需开启。
 - Shift 用于输入大写字母、组合快捷键、Shift 点击或 Shift 滚动时不会误触发。
 
 ### Shift + Space 拼音全／半形切换
@@ -36,12 +36,12 @@ ShiftIME 是一个原生、轻量且事件驱动的 macOS 输入法切换增强�
 - 可以在设置的应用程序列表中加入其他 App，并分别开关 `Shift` 与 `Shift + Space` 放行规则。
 - 新加入的 App 默认同时放行两项快捷键；菜单栏菜单也能快速加入当前 App。
 
-## 其他设置
+## 其他设置与界面
 
-- 显示菜单栏图标，默认开启。
-- 显示 Dock 图标，默认关闭。
-- macOS 未显示光标旁提示时，改在屏幕中央显示切换提示，默认关闭。
-- 如果同时隐藏两个图标，再次从 Finder 打开 ShiftIME 即可返回设置。
+- 全新菜单栏弹出面板（一键暂停、实时输入法显示、当前应用快速放行）与三分页原生 SwiftUI 设置窗口（一般 / 应用程序 / 权限与测试）。
+- 支持系统登录项（`SMAppService.mainApp`）开机自启，以及内置实时输入测试沙盒与切换性能遥测。
+- 浮动权限授权引导：自动区分 macOS 27.3+ 与传统流程、基于 `SecCode` CDHash 检测更新后权限失效，并提供选档窗口拖曳卡片、Finder 定位与一键复制路径。
+- 显示菜单栏图标，默认开启；显示 Dock 图标，默认关闭（若同时隐藏两个图标，再次从 Finder 打开 ShiftIME 即可返回设置）。
 
 ## 系统要求与权限
 
@@ -71,20 +71,20 @@ make test
 # 创建 dist/ShiftIME.app
 make app
 
-# 创建 dist/ShiftIME-1.1.0.dmg
+# 创建 dist/ShiftIME-2.0.0.dmg
 make dmg
 ```
 
 创建同时支持 Apple Silicon 和 Intel 的 Universal Binary：
 
 ```bash
-BUILD_ARCHS="arm64 x86_64" VERSION=1.1.0 make dmg
+BUILD_ARCHS="arm64 x86_64" VERSION=2.0.0 make dmg
 ```
 
 其他可用参数：
 
 ```bash
-VERSION=1.1.0 BUILD_NUMBER=2 CONFIGURATION=release make app
+VERSION=2.0.0 BUILD_NUMBER=2 CONFIGURATION=release make app
 ```
 
 运行完整验证：
@@ -116,7 +116,7 @@ make verify
 
 ## 技术设计
 
-- Swift、AppKit、Core Graphics、Text Input Source Services。
+- Swift 6（严格并发检查）、SwiftUI（设置窗口）、AppKit（菜单栏与 HUD）、Core Graphics、Text Input Source Services。
 - `CGEventTap` 只拦截键盘事件；Shift 点击与 Shift 滚动改用窗口服务器的事件计数判断，系统的鼠标和滚动事件完全不经过 ShiftIME。
 - 使用系统输入来源通知，不持续轮询输入法状态。
 - 每次输入来源通知只读取一次系统快照，并一致地更新保存来源、拼音能力和界面。
@@ -131,14 +131,14 @@ make verify
 ```text
 .github/workflows/build-dmg.yml  GitHub Actions DMG 构建
 VERSION                          应用程序与 Release 版本号
-Sources/ShiftIMECore/          可测试的纯 Swift 逻辑
-Sources/ShiftIME/              AppKit 应用与系统集成
+Sources/ShiftIMECore/          可测试的纯 Swift 领域逻辑与协调器
+Sources/ShiftIME/              AppKit / SwiftUI 应用与系统集成
+Tests/ShiftIMECoreTests/       Swift Testing 单元测试套件
 Resources/AppIcon.png            应用图标 1024px 主图
 Scripts/build-app.sh             .app 构建脚本
 Scripts/generate-app-icon.sh     ICNS 图标尺寸集生成脚本
 Scripts/create-dmg.sh            DMG 打包脚本
 Scripts/smoke-test-app.sh        应用生命周期与菜单栏检查
-Scripts/StateMachineChecks.swift 状态机与拼音识别检查
 Makefile
 Package.swift
 ```

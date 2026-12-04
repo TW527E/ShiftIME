@@ -1,11 +1,14 @@
 import AppKit
+import ShiftIMECore
 
+@MainActor
 final class InputSourceHUDController {
     private let panel: NSPanel
     private let iconView = NSImageView()
     private let fallbackLabel = NSTextField(labelWithString: "")
     private let nameLabel = NSTextField(labelWithString: "")
     private var hideWorkItem: DispatchWorkItem?
+    private var displayGeneration: UInt64 = 0
 
     init() {
         panel = NSPanel(
@@ -62,10 +65,14 @@ final class InputSourceHUDController {
 
     func show(source: InputSourceDescriptor) {
         hideWorkItem?.cancel()
-        iconView.image = source.icon
-        iconView.isHidden = source.icon == nil
+        displayGeneration &+= 1
+        let generation = displayGeneration
+
+        let icon = source.iconURL.flatMap(NSImage.init(contentsOf:))
+        iconView.image = icon
+        iconView.isHidden = icon == nil
         fallbackLabel.stringValue = source.shortLabel
-        fallbackLabel.isHidden = source.icon != nil
+        fallbackLabel.isHidden = icon != nil
         nameLabel.stringValue = source.name
 
         positionOnActiveScreen()
@@ -73,12 +80,15 @@ final class InputSourceHUDController {
         panel.orderFrontRegardless()
 
         let item = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, self.displayGeneration == generation else { return }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18
                 self.panel.animator().alphaValue = 0
             } completionHandler: {
-                self.panel.orderOut(nil)
+                MainActor.assumeIsolated {
+                    guard self.displayGeneration == generation else { return }
+                    self.panel.orderOut(nil)
+                }
             }
         }
         hideWorkItem = item
