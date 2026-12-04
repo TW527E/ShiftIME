@@ -1,15 +1,8 @@
 import AppKit
 import ShiftIMECore
 
-struct ForegroundApplicationInfo {
-    /// The bundle ID, or the executable path for bundle-less processes such as
-    /// Java games (Minecraft runs as a bare `java` binary).
-    let bundleIdentifier: String
-    let localizedName: String
-    /// Classified once per activation so the event tap only reads a Bool.
-    let isRemoteOrGame: Bool
-
-    init?(runningApplication: NSRunningApplication) {
+enum ForegroundApplicationInfo {
+    static func from(_ runningApplication: NSRunningApplication) -> ApplicationIdentity? {
         guard let bundleIdentifier = runningApplication.bundleIdentifier ?? runningApplication.executableURL?.path,
               bundleIdentifier != Bundle.main.bundleIdentifier else {
             return nil
@@ -17,12 +10,12 @@ struct ForegroundApplicationInfo {
 
         let bundleURL = runningApplication.bundleURL
         let appBundle = bundleURL.flatMap(Bundle.init(url:))
-        self.bundleIdentifier = bundleIdentifier
-        self.localizedName = runningApplication.localizedName
+        let localizedName = runningApplication.localizedName
             ?? appBundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
             ?? appBundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
             ?? bundleIdentifier
-        self.isRemoteOrGame = ApplicationBypassPolicy.isAutomaticallyBypassed(
+
+        return ApplicationIdentity(
             bundleIdentifier: bundleIdentifier,
             localizedName: localizedName,
             bundlePath: bundleURL?.path,

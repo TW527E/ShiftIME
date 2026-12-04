@@ -10,7 +10,13 @@ let package = Package(
     ],
     targets: [
         .target(name: "ShiftIMECore"),
-        .executableTarget(name: "ShiftIME", dependencies: ["ShiftIMECore"])
+        .executableTarget(name: "ShiftIME", dependencies: ["ShiftIMECore"]),
+        .executableTarget(
+            name: "ShiftIMELiveTestHost",
+            dependencies: ["ShiftIMECore"],
+            path: "Tools/ShiftIMELiveTestHost"
+        ),
+        .testTarget(name: "ShiftIMECoreTests", dependencies: ["ShiftIMECore"])
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

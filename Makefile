@@ -4,9 +4,7 @@ build:
 	swift build
 
 test:
-	mkdir -p .build/checks
-	swiftc Sources/ShiftIMECore/*.swift Sources/ShiftIME/SettingsStore.swift Scripts/StateMachineChecks.swift -o .build/checks/state-machine-checks
-	.build/checks/state-machine-checks
+	swift test
 
 app:
 	./Scripts/build-app.sh
