@@ -293,6 +293,52 @@ struct InputSourceSwitchCoordinatorTests {
         #expect(settings.lastNonEnglishSourceID == scim.id)
     }
 
+    @Test("Without a system indicator, a hotkey switch reports that none was shown")
+    func hotkeySwitchWithoutSystemIndicator() async {
+        let (settings, cleanup) = makeSettings()
+        defer { cleanup() }
+        let backend = ControllableInputSourceBackend(
+            currentID: scim.id,
+            enabledSources: [english.id: english, scim.id: scim]
+        )
+        backend.nativeHotkeyEligible = true
+        let coordinator = InputSourceSwitchCoordinator(
+            backend: backend,
+            settings: settings,
+            configuration: .init(systemShowsIndicator: false)
+        )
+        _ = await coordinator.toggleEnglishAndPrevious(targetPID: 100)
+
+        backend.nativeHotkeyHandler = {
+            backend.currentID = self.scim.id
+            return true
+        }
+        let result = await coordinator.toggleEnglishAndPrevious(targetPID: 100)
+        #expect(coordinator.lastTelemetry?.path == .nativeHotkey)
+        #expect(result == .switched(scim, nativeIndicatorShown: false))
+    }
+
+    @Test("Without a system indicator, the center HUD does not add an indicator wait", arguments: [true, false])
+    func centerHUDIndicatorWait(systemShowsIndicator: Bool) async {
+        let (settings, cleanup) = makeSettings()
+        defer { cleanup() }
+        settings.showCenterHUDAsFallback = true
+        let backend = ControllableInputSourceBackend(
+            currentID: pinyin.id,
+            enabledSources: [english.id: english, pinyin.id: pinyin]
+        )
+        let coordinator = InputSourceSwitchCoordinator(
+            backend: backend,
+            settings: settings,
+            configuration: .init(systemShowsIndicator: systemShowsIndicator)
+        )
+
+        let result = await coordinator.toggleEnglishAndPrevious(targetPID: 100)
+        #expect(result == .switched(english, nativeIndicatorShown: false))
+        // 15 ms before selecting, plus the 90 ms wait only where an indicator can appear.
+        #expect(backend.sleepCalls.reduce(0, +) == (systemShowsIndicator ? 105_000_000 : 15_000_000))
+    }
+
     @Test("Default CJKV switch never steals window focus when allowFocusHandoffFallback is off")
     func defaultCJKVDoesNotStealFocus() async {
         let (settings, cleanup) = makeSettings()
