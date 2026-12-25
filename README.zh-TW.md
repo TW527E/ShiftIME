@@ -17,7 +17,8 @@ ShiftIME 是一個原生、輕量且事件驅動的 macOS 輸入法切換增強�
 - 單獨點按 `Shift`，從目前輸入法切換到最近使用的英文輸入法（支援 Windows 風格按住時長閾值，預設 350 ms，並可指定左 / 右 / 任一 Shift）。
 - 已在英文輸入法時，再次點按 `Shift` 會返回上次使用的輸入法。
 - 支援多輸入法原生系統熱鍵切換（`observedPreviousID` MRU 追蹤 + `.cghidEventTap`），不需搶占或切換視窗焦點即可在 Muse / WebKit / Catalyst 等應用中正常觸發拼音組字，並自動保護 Finder 重新命名、Popover 與 Spotlight 焦點。
-- 切換後由 macOS 在文字游標旁顯示原生輸入法提示；傳統焦點刷新相容模式預設關閉，可在設定中按需開啟。
+- 切換後由 macOS 在文字游標旁顯示原生輸入法提示（macOS 14 或以上）；macOS 12 與 13 改由 ShiftIME 在螢幕中央顯示，可在設定中關閉。
+- 傳統焦點刷新相容模式預設關閉，可在設定中按需開啟。
 - Shift 用於輸入大寫字母、組合快捷鍵、Shift 點擊或 Shift 捲動時不會誤觸發。
 
 ### Shift + Space 拼音全／半形切換
@@ -49,6 +50,13 @@ ShiftIME 是一個原生、輕量且事件驅動的 macOS 輸入法切換增強�
 - macOS 12：在「系統偏好設定 → 安全性與隱私權 → 隱私權」啟用「輔助使用」與「輸入監控」。
 - macOS 13 或以上：在「系統設定 → 隱私權與安全性」啟用「輔助使用」與「輸入監控」。
 
+| macOS 版本 | 處理器 | 測試狀態 |
+|---|---|---|
+| 27.3.1 | Apple Silicon | 主要開發與使用環境 |
+| 12.7.6 | Intel | 以測試版本確認過設定視窗、登入項目與重新啟動；`Shift` 切換尚未實測 |
+| 15、26 | Apple Silicon、Intel | 每次建置自動測試能否啟動；`Shift` 切換尚未實測 |
+| 其他 12 或以上版本 | Apple Silicon、Intel | 理論上支援，未逐一實測 |
+
 首次啟動會顯示設定窗口與權限狀態。
 
 ### 第一次打開與更新
@@ -56,7 +64,7 @@ ShiftIME 是一個原生、輕量且事件驅動的 macOS 輸入法切換增強�
 Releases 裡的 DMG 是 ad-hoc 簽署、未經 Apple 公證，第一次打開時 macOS 會擋下並提示無法驗證開發者：
 
 1. 把 ShiftIME 拖到「應用程式」後打開一次，看到警告後按「完成」。
-2. 到「系統設定 → 隱私權與安全性」，在頁面下方按「仍要打開」，再確認一次。
+2. 到「系統設定 → 隱私權與安全性」，在頁面下方按「仍要打開」，再確認一次。macOS 12 則是到「系統偏好設定 → 安全性與隱私權 → 一般」允許打開 ShiftIME。
 
 每個新版本的簽署身分都不同，**更新後 macOS 通常會把舊的輔助使用與輸入監控授權視為失效**：Shift 沒反應時，請在這兩個清單中先移除 ShiftIME（`−`），再重新加入並勾選。自行重新建置也是一樣。
 
@@ -110,7 +118,7 @@ make verify
 - 建立 Pull Request。
 - 手動執行 workflow。
 
-流程會執行檢查、建立 `arm64 + x86_64` Universal Binary、封裝 DMG、驗證映像檔，最後以 GitHub Actions artifact 上傳。
+流程會執行檢查、建立 `arm64 + x86_64` Universal Binary、封裝 DMG、驗證映像檔並以 GitHub Actions artifact 上傳，最後在 macOS 15 與 26 上測試能否啟動。
 
 要發布新版本，請修改根目錄 `VERSION` 內的語意化版本號（例如 `0.3.0`），提交並推送至 `main`。建置成功後，workflow 會自動建立對應的 `v0.3.0` 標籤與 GitHub Release、附上 DMG，並在 Release 說明列出自上一個版本以來的所有 commits。已存在的版本標籤不會被覆寫。
 

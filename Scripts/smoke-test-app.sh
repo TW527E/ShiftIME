@@ -17,7 +17,7 @@ open -n "$APP" --args \
     -hasLaunchedBefore true
 
 PID=""
-for _ in {1..20}; do
+for _ in {1..100}; do
     PID="$(pgrep -nx ShiftIME || true)"
     [[ -n "$PID" ]] && break
     sleep 0.1
@@ -33,8 +33,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-sleep 0.5
-HEAP="$(heap "$PID")"
+# CI machines need longer to finish launching than a local Mac.
+HEAP=""
+for _ in {1..20}; do
+    sleep 0.5
+    HEAP="$(heap "$PID" || true)"
+    grep -q "NSStatusBarButton" <<<"$HEAP" && break
+done
 grep -q "StatusBarController" <<<"$HEAP" || {
     echo "AppDelegate lifecycle did not create StatusBarController" >&2
     exit 1
