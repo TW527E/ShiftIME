@@ -14,6 +14,7 @@ final class PermissionGuideViewModel: ObservableObject {
 
     private let settings: SettingsStore
     private let isEventTapRunningProvider: () -> Bool
+    var onHeight: ((CGFloat) -> Void)?
     private var pollTimer: Timer?
     var onAllGrantedAutoClose: (() -> Void)?
     var onClose: (() -> Void)?
@@ -122,6 +123,14 @@ struct PermissionGuideView: View {
         }
         .padding(18)
         .frame(width: 400)
+        .background {
+            if #unavailable(macOS 13) {
+                GeometryReader { proxy in
+                    Color.clear.onAppear { viewModel.onHeight?(proxy.size.height) }
+                        .onChange(of: proxy.size.height) { viewModel.onHeight?($0) }
+                }
+            }
+        }
         .background(.ultraThickMaterial)
     }
 

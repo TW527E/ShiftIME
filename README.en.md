@@ -45,9 +45,9 @@ The two shortcuts can be enabled or disabled independently in Settings.
 
 ## Requirements and permissions
 
-- macOS 13 or later.
-- System Settings → Privacy & Security → Accessibility.
-- System Settings → Privacy & Security → Input Monitoring.
+- macOS 12 Monterey or later.
+- On macOS 12, enable Accessibility and Input Monitoring under System Preferences → Security & Privacy → Privacy.
+- On macOS 13 or later, enable both under System Settings → Privacy & Security.
 
 The first launch displays Settings and the current permission state.
 
@@ -62,7 +62,7 @@ Each release has a different signing identity, so **after an update macOS usuall
 
 ## Local builds
 
-The Apple Swift toolchain is required. You can also open `Package.swift` directly in Xcode.
+Building from source requires a Swift 6 toolchain. You can also open `Package.swift` directly in Xcode.
 
 ```bash
 # Pure-Swift state-machine and input-source classification checks

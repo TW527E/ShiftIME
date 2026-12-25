@@ -100,6 +100,21 @@ enum AccessibilityPermission {
     }
 
     static func relaunchApplication() {
+        if #unavailable(macOS 13) {
+            // Launch Services can reopen the exiting instance on Monterey.
+            guard let executable = Bundle.main.executableURL else { return }
+            let replacement = Process()
+            replacement.executableURL = executable
+            replacement.arguments = ["--relaunch-after", String(getpid())]
+            do {
+                try replacement.run()
+                NSApp.terminate(nil)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+            return
+        }
+
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, _ in

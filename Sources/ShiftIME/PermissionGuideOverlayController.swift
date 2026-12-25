@@ -15,7 +15,9 @@ final class PermissionGuideOverlayController {
         let hostingController = NSHostingController(
             rootView: PermissionGuideView(viewModel: viewModel)
         )
-        hostingController.sizingOptions = [.preferredContentSize]
+        if #available(macOS 13, *) {
+            hostingController.sizingOptions = [.preferredContentSize]
+        }
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 420),
             styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView],
@@ -31,6 +33,14 @@ final class PermissionGuideOverlayController {
         panel.isReleasedWhenClosed = false
         panel.contentViewController = hostingController
         self.panel = panel
+        if #unavailable(macOS 13) {
+            viewModel.onHeight = { [weak panel] height in
+                guard let panel, height > 0 else { return }
+                let top = panel.frame.maxY
+                panel.setContentSize(NSSize(width: 400, height: ceil(height)))
+                panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
+            }
+        }
 
         viewModel.onClose = { [weak self] in
             self?.close()
