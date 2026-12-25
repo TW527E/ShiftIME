@@ -4,13 +4,14 @@ import PackageDescription
 
 let package = Package(
     name: "ShiftIME",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v12)],
     products: [
         .executable(name: "ShiftIME", targets: ["ShiftIME"])
     ],
     targets: [
         .target(name: "ShiftIMECore"),
-        .executableTarget(name: "ShiftIME", dependencies: ["ShiftIMECore"]),
+        .target(name: "LoginBridge"),
+        .executableTarget(name: "ShiftIME", dependencies: ["ShiftIMECore", "LoginBridge"]),
         .executableTarget(
             name: "ShiftIMELiveTestHost",
             dependencies: ["ShiftIMECore"],

@@ -17,6 +17,7 @@ ShiftIME is a lightweight, event-driven, native macOS enhancement for switching 
 - Tap `Shift` by itself to switch from the current input source to the most recently used English input source (with Windows-style hold-duration threshold defaulting to 350 ms and configurable Left / Right / Either Shift side).
 - When English is active, tap `Shift` again to restore the previously used input source.
 - Supports multi-source zero-focus-steal switching via macOS's native system hotkey (`observedPreviousID` MRU tracking + `.cghidEventTap`), enabling reliable Pinyin composition in Muse, WebKit, and Catalyst apps while protecting Finder inline rename, Popovers, and Spotlight.
+- After a switch, macOS 14 or later shows its own input source indicator next to the text cursor. On macOS 12 and 13, ShiftIME shows one in the center of the screen instead, which can be turned off in Settings.
 - Legacy focus-handoff compatibility mode is off by default and can be enabled in Settings if needed.
 - Typing uppercase letters, modifier shortcuts, Shift-clicking, and Shift-scrolling do not trigger a switch.
 
@@ -45,9 +46,16 @@ The two shortcuts can be enabled or disabled independently in Settings.
 
 ## Requirements and permissions
 
-- macOS 13 or later.
-- System Settings → Privacy & Security → Accessibility.
-- System Settings → Privacy & Security → Input Monitoring.
+- macOS 12 Monterey or later.
+- On macOS 12, enable Accessibility and Input Monitoring under System Preferences → Security & Privacy → Privacy.
+- On macOS 13 or later, enable both under System Settings → Privacy & Security.
+
+| macOS version | Processor | Test status |
+|---|---|---|
+| 27.3.1 | Apple Silicon | Main development and daily-use environment |
+| 12.7.6 | Intel | Settings window, login item and relaunch checked with a test build; `Shift` switching not yet tested |
+| 15, 26 | Apple Silicon, Intel | Launch tested automatically on every build; `Shift` switching not yet tested |
+| Other versions, 12 or later | Apple Silicon, Intel | Expected to work, not individually tested |
 
 The first launch displays Settings and the current permission state.
 
@@ -56,13 +64,13 @@ The first launch displays Settings and the current permission state.
 The DMG on the Releases page is ad-hoc signed and not notarized, so macOS blocks the first launch because it cannot verify the developer:
 
 1. Drag ShiftIME to Applications, open it once and click **Done** on the warning.
-2. Open System Settings → Privacy & Security and click **Open Anyway** near the bottom, then confirm.
+2. Open System Settings → Privacy & Security and click **Open Anyway** near the bottom, then confirm. On macOS 12, the button is under System Preferences → Security & Privacy → General.
 
 Each release has a different signing identity, so **after an update macOS usually treats the old Accessibility and Input Monitoring grants as invalid**. If Shift stops working, remove ShiftIME from both lists (`−`), add it again and enable it. The same applies to your own rebuilds.
 
 ## Local builds
 
-The Apple Swift toolchain is required. You can also open `Package.swift` directly in Xcode.
+Building from source requires a Swift 6 toolchain. You can also open `Package.swift` directly in Xcode.
 
 ```bash
 # Pure-Swift state-machine and input-source classification checks
@@ -110,7 +118,7 @@ Upgrading from ShiftInput: quit and delete `ShiftInput.app` first, otherwise bot
 - Pull requests.
 - Manual workflow dispatches.
 
-The workflow runs checks, builds an `arm64 + x86_64` Universal Binary, packages and verifies a DMG, and uploads it as a GitHub Actions artifact.
+The workflow runs checks, builds an `arm64 + x86_64` Universal Binary, packages and verifies a DMG, uploads it as a GitHub Actions artifact, and checks that it launches on macOS 15 and 26.
 
 To publish a new version, change the semantic version in the root `VERSION` file (for example, `0.3.0`), commit it, and push it to `main`. After a successful build, the workflow automatically creates the matching `v0.3.0` tag and GitHub Release, attaches the DMG, and lists every commit since the previous version in the release notes. Existing version tags are never overwritten.
 

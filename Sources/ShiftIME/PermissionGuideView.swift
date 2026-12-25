@@ -14,6 +14,7 @@ final class PermissionGuideViewModel: ObservableObject {
 
     private let settings: SettingsStore
     private let isEventTapRunningProvider: () -> Bool
+    var onHeight: ((CGFloat) -> Void)?
     private var pollTimer: Timer?
     var onAllGrantedAutoClose: (() -> Void)?
     var onClose: (() -> Void)?
@@ -122,7 +123,26 @@ struct PermissionGuideView: View {
         }
         .padding(18)
         .frame(width: 400)
+        .background {
+            if #unavailable(macOS 13) {
+                GeometryReader { proxy in
+                    Color.clear.onAppear { viewModel.onHeight?(proxy.size.height) }
+                        .onChange(of: proxy.size.height) { viewModel.onHeight?($0) }
+                }
+            }
+        }
         .background(.ultraThickMaterial)
+    }
+
+    private var settingsAppName: String {
+        if #available(macOS 13, *) { return "系統設定" }
+        return "系統偏好設定"
+    }
+
+    private var legacyInstructions: String {
+        let instructions = "依下方步驟授權（或將圖示直接拖入「\(settingsAppName)」清單）。"
+        if #available(macOS 13, *) { return instructions }
+        return "請先點「\(settingsAppName)」視窗左下角的鎖頭解鎖，再" + instructions
     }
 
     private var headerView: some View {
@@ -144,7 +164,7 @@ struct PermissionGuideView: View {
                         ? "權限已授予，但監聽引擎尚未生效，請點擊下方「重新啟動 ShiftIME」。"
                         : (viewModel.permissionModel == .modernMacOS27_3Plus
                            ? "macOS 27.3 不支援直接拖入設定清單；請先點「+」或「選擇 App⋯」開啟選檔視窗，再將下方圖示拖進選檔視窗。"
-                           : "依下方步驟授權（或將圖示直接拖入「系統設定」清單）。")))
+                           : legacyInstructions)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -192,7 +212,7 @@ struct PermissionGuideView: View {
                 title: viewModel.appDisplayName,
                 subtitle: viewModel.permissionModel == .modernMacOS27_3Plus
                     ? "先點「+」或「選擇 App⋯」，再拖入選檔視窗"
-                    : "拖曳此卡片到系統設定清單內"
+                    : "拖曳此卡片到\(settingsAppName)清單內"
             )
             .frame(height: 68)
 

@@ -91,13 +91,45 @@ jobs:
           path: dist/ShiftIME-${{ needs.metadata.outputs.version }}.dmg
           if-no-files-found: error
 
+  launch:
+    name: Launch on ${{ matrix.os }}
+    needs: [metadata, build]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Download DMG
+        uses: actions/download-artifact@v8
+        with:
+          name: ShiftIME-${{ needs.metadata.outputs.version }}-macOS
+          path: dist
+
+      - name: Launch the packaged app
+        env:
+          VERSION: ${{ needs.metadata.outputs.version }}
+        shell: bash
+        run: |
+          sw_vers
+          uname -m
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/ShiftIME-${VERSION}.dmg"
+          ditto "$RUNNER_TEMP/dmg/ShiftIME.app" dist/ShiftIME.app
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          ./Scripts/smoke-test-app.sh
+
   release:
     name: Publish GitHub Release
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       needs.metadata.outputs.version_changed == 'true'
-    needs: [metadata, build]
+    needs: [metadata, build, launch]
     runs-on: ubuntu-latest
     permissions:
       contents: write

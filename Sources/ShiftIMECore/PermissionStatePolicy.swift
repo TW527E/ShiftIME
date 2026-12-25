@@ -1,5 +1,5 @@
 public enum PermissionModel: Equatable, Sendable {
-    /// macOS 13 through 27.2: classic Privacy & Security > Accessibility + Input Monitoring.
+    /// macOS 12 through 27.2: classic Privacy & Security > Accessibility + Input Monitoring.
     case legacyMacOS13To27_2
     /// macOS 27.3+: System Settings separates Accessibility from "System & App Protection Override"
     /// ("覆蓋系統與 App 防護" / "控制整部 Mac 和所有 App") and selects requesting apps from list.

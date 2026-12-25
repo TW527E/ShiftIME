@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { [weak self] in
                 self?.permissionGuide.showAndOpenSystemSettings()
             }
+        } else if CommandLine.arguments.contains("--relaunch-after") {
+            DispatchQueue.main.async { [weak self] in self?.preferences.showAndActivate(tab: 2) }
         } else if isFirstLaunch || !AccessibilityPermission.isGranted {
             DispatchQueue.main.async { [weak self] in
                 self?.preferences.showAndActivate(tab: AccessibilityPermission.isGranted ? 0 : 2)

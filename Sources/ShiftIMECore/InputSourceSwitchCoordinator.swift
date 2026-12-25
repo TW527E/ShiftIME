@@ -83,6 +83,7 @@ public final class InputSourceSwitchCoordinator<Backend: InputSourceBackend> {
         public let indicatorPollIntervalNs: UInt64
         public let indicatorTimeoutNs: UInt64
         public let hotkeyTimeoutNs: UInt64
+        public let systemShowsIndicator: Bool
 
         public init(
             asciiPreSelectionDelayNs: UInt64 = 15_000_000,
@@ -93,7 +94,8 @@ public final class InputSourceSwitchCoordinator<Backend: InputSourceBackend> {
             maxReselections: Int = 2,
             indicatorPollIntervalNs: UInt64 = 10_000_000,
             indicatorTimeoutNs: UInt64 = 90_000_000,
-            hotkeyTimeoutNs: UInt64 = 120_000_000
+            hotkeyTimeoutNs: UInt64 = 120_000_000,
+            systemShowsIndicator: Bool = SystemInputSourceIndicator.isAvailable
         ) {
             self.asciiPreSelectionDelayNs = asciiPreSelectionDelayNs
             self.cjkvPreSelectionDelayNs = cjkvPreSelectionDelayNs
@@ -104,6 +106,7 @@ public final class InputSourceSwitchCoordinator<Backend: InputSourceBackend> {
             self.indicatorPollIntervalNs = indicatorPollIntervalNs
             self.indicatorTimeoutNs = indicatorTimeoutNs
             self.hotkeyTimeoutNs = hotkeyTimeoutNs
+            self.systemShowsIndicator = systemShowsIndicator
         }
     }
 
@@ -262,7 +265,7 @@ public final class InputSourceSwitchCoordinator<Backend: InputSourceBackend> {
                 let fresh = syncWithCurrentSource(persistNonEnglish: true)
                 if fresh.id == expectedID {
                     recordTelemetry(startNs: startNs, path: .nativeHotkey, handoff: .notNeeded, sourceName: fresh.name)
-                    return .switched(fresh, nativeIndicatorShown: true)
+                    return .switched(fresh, nativeIndicatorShown: configuration.systemShowsIndicator)
                 }
                 recordTelemetry(startNs: startNs, path: .interrupted, handoff: .notNeeded, sourceName: fresh.name)
                 return .interrupted(fresh)
@@ -442,7 +445,7 @@ public final class InputSourceSwitchCoordinator<Backend: InputSourceBackend> {
         indicatorPID: Int32?,
         preSwitchWindows: Set<UInt32>
     ) async throws -> Bool {
-        guard let pid = indicatorPID else { return false }
+        guard configuration.systemShowsIndicator, let pid = indicatorPID else { return false }
         let deadlineNs = backend.nowNanoseconds() &+ configuration.indicatorTimeoutNs
         while true {
             try Task.checkCancellation()

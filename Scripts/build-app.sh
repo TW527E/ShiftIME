@@ -42,7 +42,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAccessibilityUsageDescription</key><string>ShiftIME 需要監聽 Shift 快捷鍵以切換輸入法。</string>
     <key>NSInputMonitoringUsageDescription</key><string>ShiftIME 需要讀取 Shift 快捷鍵以切換輸入法。</string>

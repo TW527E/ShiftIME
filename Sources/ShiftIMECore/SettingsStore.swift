@@ -29,9 +29,14 @@ public final class SettingsStore {
     }
 
     private let defaults: UserDefaults
+    private let systemShowsIndicator: Bool
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(
+        defaults: UserDefaults = .standard,
+        systemShowsIndicator: Bool = SystemInputSourceIndicator.isAvailable
+    ) {
         self.defaults = defaults
+        self.systemShowsIndicator = systemShowsIndicator
         // Unregistered keys read as false or empty.
         defaults.register(defaults: [
             Key.shiftToggleEnabled: true,
@@ -181,8 +186,12 @@ public final class SettingsStore {
         set { set(newValue, forKey: Key.showDockIcon) }
     }
 
+    /// On by default only where macOS shows no indicator of its own.
     public var showCenterHUDAsFallback: Bool {
-        get { defaults.bool(forKey: Key.showCenterHUDAsFallback) }
+        get {
+            guard defaults.object(forKey: Key.showCenterHUDAsFallback) != nil else { return !systemShowsIndicator }
+            return defaults.bool(forKey: Key.showCenterHUDAsFallback)
+        }
         set { set(newValue, forKey: Key.showCenterHUDAsFallback) }
     }
 

@@ -28,7 +28,8 @@ final class PreferencesViewModel: ObservableObject {
     @Published private(set) var recoveryState: PermissionRecoveryState = .firstTimeSetup
     @Published private(set) var osVersion = AccessibilityPermission.osVersionDescription
     @Published private(set) var hotkeyStatusDescription = SymbolicHotkeyReader.statusDescription
-    @Published private(set) var launchAtLoginStatus: SMAppService.Status = .notRegistered
+    enum LoginStatus { case notRegistered, enabled, requiresApproval }
+    @Published private(set) var launchAtLoginStatus: LoginStatus = .notRegistered
     @Published private(set) var launchAtLoginError: String?
     @Published private(set) var currentSource: InputSourceDescriptor
     @Published private(set) var lastTelemetry: SwitchTelemetry?
@@ -174,7 +175,6 @@ final class PreferencesViewModel: ObservableObject {
         osVersion = AccessibilityPermission.osVersionDescription
         recoveryState = AccessibilityPermission.recoveryState(settings: settings, isEventTapRunning: tapRunning)
         hotkeyStatusDescription = SymbolicHotkeyReader.statusDescription
-        launchAtLoginStatus = SMAppService.mainApp.status
         if let source = currentSourceProvider?() {
             currentSource = source
         }
@@ -182,18 +182,44 @@ final class PreferencesViewModel: ObservableObject {
         refreshRunningApps()
     }
 
+    /// Kept out of `refresh()`, which runs on every input source switch: macOS 12
+    /// resolves each login item on the main thread, where the event tap also runs.
+    func refreshLoginStatus() {
+        if #available(macOS 13, *) {
+            switch SMAppService.mainApp.status {
+            case .enabled: launchAtLoginStatus = .enabled
+            case .requiresApproval: launchAtLoginStatus = .requiresApproval
+            default: launchAtLoginStatus = .notRegistered
+            }
+        } else {
+            do {
+                launchAtLoginStatus = try LoginItem12.update() ? .enabled : .notRegistered
+                launchAtLoginError = nil
+            } catch {
+                launchAtLoginError = error.localizedDescription
+            }
+        }
+    }
+
     private func setLaunchAtLogin(_ enabled: Bool) {
         launchAtLoginError = nil
         do {
-            if enabled {
-                try SMAppService.mainApp.register()
+            if #available(macOS 13, *) {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
             } else {
-                try SMAppService.mainApp.unregister()
+                launchAtLoginStatus = try LoginItem12.update(enabled) ? .enabled : .notRegistered
+                return
             }
         } catch {
+            refreshLoginStatus()
             launchAtLoginError = error.localizedDescription
+            return
         }
-        launchAtLoginStatus = SMAppService.mainApp.status
+        refreshLoginStatus()
     }
 
     private func cachedDisplayName(for bundleIdentifier: String) -> String {
@@ -256,8 +282,19 @@ struct PreferencesView: View {
         .frame(width: 580, height: 520)
     }
 
+    @ViewBuilder
+    private func settingsForm<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if #available(macOS 13, *) {
+            Form { content() }.formStyle(.grouped)
+        } else {
+            ScrollView {
+                Form { content() }.padding(16)
+            }
+        }
+    }
+
     private var generalTab: some View {
-        Form {
+        settingsForm {
             Section("Windows 風格 Shift 切換") {
                 Toggle("啟用單按 Shift 切換中英文", isOn: viewModel.binding(for: \.shiftToggleEnabled))
 
@@ -317,11 +354,10 @@ struct PreferencesView: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        .formStyle(.grouped)
     }
 
     private var applicationsTab: some View {
-        Form {
+        settingsForm {
             Section("自動放行") {
                 Toggle("在遠端軟體與遊戲中自動放行兩項快捷鍵", isOn: viewModel.binding(for: \.automaticallyBypassRemoteAppsAndGames))
                 Text("自動辨識遠端桌面、串流工具、macOS 遊戲分類與 Steam / GOG / Epic 遊戲路徑。")
@@ -387,11 +423,10 @@ struct PreferencesView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var permissionsAndDiagnosticsTab: some View {
-        Form {
+        settingsForm {
             Section("系統權限狀態（\(viewModel.osVersion)）") {
                 if viewModel.recoveryState == .staleAfterUpdate {
                     HStack(spacing: 8) {
@@ -439,8 +474,13 @@ struct PreferencesView: View {
             }
 
             Section("即時測試沙盒與切換遙測") {
-                TextField("在此點擊並測試按 Shift 切換後輸入中文或英文…", text: $viewModel.sandboxText)
-                    .textFieldStyle(.roundedBorder)
+                TextField(
+                    "測試輸入",
+                    text: $viewModel.sandboxText,
+                    prompt: Text("在此點擊並測試按 Shift 切換後輸入中文或英文…")
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
 
                 HStack {
                     Text("目前輸入法")
@@ -462,7 +502,6 @@ struct PreferencesView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func statusRow(title: String, ok: Bool, okLabel: String, failLabel: String) -> some View {

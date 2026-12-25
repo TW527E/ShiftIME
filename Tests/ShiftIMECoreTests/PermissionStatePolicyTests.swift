@@ -3,8 +3,10 @@ import Testing
 
 @Suite("PermissionStatePolicy")
 struct PermissionStatePolicyTests {
-    @Test("Detects macOS 27.3+ modern permission model vs legacy 13..27.2")
+    @Test("Detects macOS 27.3+ modern permission model vs legacy 12..27.2")
     func detectsOSPermissionModel() {
+        #expect(PermissionStatePolicy.model(major: 12, minor: 0) == .legacyMacOS13To27_2)
+        #expect(PermissionStatePolicy.model(major: 12, minor: 7) == .legacyMacOS13To27_2)
         #expect(PermissionStatePolicy.model(major: 13, minor: 0) == .legacyMacOS13To27_2)
         #expect(PermissionStatePolicy.model(major: 15, minor: 4) == .legacyMacOS13To27_2)
         #expect(PermissionStatePolicy.model(major: 27, minor: 1) == .legacyMacOS13To27_2)
