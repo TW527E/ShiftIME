@@ -175,7 +175,6 @@ final class PreferencesViewModel: ObservableObject {
         osVersion = AccessibilityPermission.osVersionDescription
         recoveryState = AccessibilityPermission.recoveryState(settings: settings, isEventTapRunning: tapRunning)
         hotkeyStatusDescription = SymbolicHotkeyReader.statusDescription
-        refreshLoginStatus()
         if let source = currentSourceProvider?() {
             currentSource = source
         }
@@ -183,7 +182,9 @@ final class PreferencesViewModel: ObservableObject {
         refreshRunningApps()
     }
 
-    private func refreshLoginStatus() {
+    /// Kept out of `refresh()`, which runs on every input source switch: macOS 12
+    /// resolves each login item on the main thread, where the event tap also runs.
+    func refreshLoginStatus() {
         if #available(macOS 13, *) {
             switch SMAppService.mainApp.status {
             case .enabled: launchAtLoginStatus = .enabled
@@ -473,8 +474,13 @@ struct PreferencesView: View {
             }
 
             Section("即時測試沙盒與切換遙測") {
-                TextField("在此點擊並測試按 Shift 切換後輸入中文或英文…", text: $viewModel.sandboxText)
-                    .textFieldStyle(.roundedBorder)
+                TextField(
+                    "測試輸入",
+                    text: $viewModel.sandboxText,
+                    prompt: Text("在此點擊並測試按 Shift 切換後輸入中文或英文…")
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
 
                 HStack {
                     Text("目前輸入法")

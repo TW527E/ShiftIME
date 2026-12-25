@@ -50,16 +50,18 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             viewModel.selectedTab = tab
         }
         viewModel.refresh()
+        viewModel.refreshLoginStatus()
         showWindow(nil)
         window?.center()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Permissions change in System Settings, so the window rechecks them
-    /// whenever the user comes back to it.
+    /// Permissions and login items change in System Settings, so the window
+    /// rechecks them whenever the user comes back to it.
     func windowDidBecomeKey(_ notification: Notification) {
         viewModel.refresh()
+        viewModel.refreshLoginStatus()
     }
 
     func refresh() {
